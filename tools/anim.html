@@ -1,0 +1,81 @@
+<!doctype html><html><body style="margin:0;background:#0a0a0a">
+<canvas id="c" width="960" height="540"></canvas>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d');
+const Y='#ffd21f',Y2='#ffb800',DUR=9;
+const cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const ease=x=>1-Math.pow(1-cl(x),3);
+const back=x=>{x=cl(x);const s=1.70158;return 1+(s+1)*Math.pow(x-1,3)+s*Math.pow(x-1,2)};
+const seg=(t,a,b)=>cl((t-a)/(b-a));
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+function rr(x,y,w,h,r){g.beginPath();g.roundRect(x,y,w,h,r)}
+function star(x,y,R,r,rot=-Math.PI/2){g.beginPath();for(let i=0;i<10;i++){const a=rot+i*Math.PI/5,k=i%2?r:R;g.lineTo(x+Math.cos(a)*k,y+Math.sin(a)*k)}g.closePath()}
+function grad(y0,y1){const q=g.createLinearGradient(0,y0,0,y1);q.addColorStop(0,Y);q.addColorStop(1,Y2);return q}
+function trophy(x,y,s,a=1){g.save();g.translate(x,y);g.scale(s,s);g.globalAlpha*=a;g.fillStyle=grad(-90,90);g.strokeStyle=Y;g.lineWidth=12;g.lineCap='round';
+ g.beginPath();g.moveTo(-60,-80);g.lineTo(60,-80);g.lineTo(60,-20);g.quadraticCurveTo(60,40,0,44);g.quadraticCurveTo(-60,40,-60,-20);g.closePath();g.fill();
+ g.beginPath();g.moveTo(-60,-62);g.quadraticCurveTo(-105,-62,-95,-25);g.quadraticCurveTo(-88,2,-55,6);g.moveTo(60,-62);g.quadraticCurveTo(105,-62,95,-25);g.quadraticCurveTo(88,2,55,6);g.stroke();
+ g.fillRect(-10,44,20,32);rr(-46,76,92,18,8);g.fill();g.fillStyle='#0a0a0a';star(0,-34,30,12);g.fill();g.restore()}
+function person(x,y,r,col){g.fillStyle=col;g.beginPath();g.arc(x,y-r*.22,r*.36,0,7);g.fill();g.save();g.beginPath();g.arc(x,y,r,0,7);g.clip();g.beginPath();g.ellipse(x,y+r*.85,r*.7,r*.5,0,0,7);g.fill();g.restore()}
+function crown(x,y,s){g.save();g.translate(x,y);g.scale(s,s);g.fillStyle=grad(-30,20);g.beginPath();g.moveTo(-34,18);g.lineTo(-40,-22);g.lineTo(-18,-4);g.lineTo(0,-30);g.lineTo(18,-4);g.lineTo(40,-22);g.lineTo(34,18);g.closePath();g.fill();
+ g.fillStyle='#0a0a0a';[-18,0,18].forEach(k=>{g.beginPath();g.arc(k,6,4,0,7);g.fill()});g.restore()}
+const cardY=[285,415,545],CW=720,CH=104,CX=280;
+const final=[6,13,5],votes=[];
+{let k=0;const order=[1,0,1,2,1,0,1,1,2,1,0,1,2,1,1,0,1,2,1,0,1,1,2,1,0,1];const cnt=[0,0,0];
+ for(const id of order){if(cnt[id]<final[id]){cnt[id]++;votes.push({id,t0:2.3+k*0.095,sx:380+rnd()*520,k});k++}}}
+const conf=[];for(let i=0;i<110;i++)conf.push({a:-Math.PI/2+(rnd()-.5)*2.4,v:380+rnd()*520,r:rnd()*6,c:[Y,Y2,'#fff3b0','#ffffff'][i%4],w:6+rnd()*7,h:10+rnd()*9});
+function frame(t){
+ g.setTransform(.75,0,0,.75,0,0);g.globalAlpha=1;g.fillStyle='#0a0a0a';g.fillRect(0,0,1280,720);
+ const glow=g.createRadialGradient(640,360,50,640,360,640);glow.addColorStop(0,'rgba(255,210,31,.16)');glow.addColorStop(1,'rgba(255,210,31,0)');g.fillStyle=glow;g.fillRect(0,0,1280,720);
+ const fade=Math.min(seg(t,0,.4),1-seg(t,7.0,7.5));g.globalAlpha=fade;
+ // монета-звезда падает и превращается в кубок
+ const tc=seg(t,0.2,1.0),tt=seg(t,1.0,1.6),tm=seg(t,1.9,2.7);
+ const tx=640,ty=360+(-0)*0;
+ if(t<1.55){const cy=-80+ease(tc)*(440);const pop=t>1.0?1+.0:1;
+  if(t<1.25){g.save();g.translate(tx,cy);g.rotate(tc*6.28*2);g.scale(Math.cos(tc*6.28*2)*.25+.75,1);g.fillStyle=grad(-70,70);g.beginPath();g.arc(0,0,70,0,7);g.fill();g.fillStyle='#0a0a0a';star(0,0,42,17);g.fill();g.restore()}}
+ // кубок
+ const tS=t<1.25?0:(t<1.9?back(seg(t,1.25,1.9))*1.9:1.9-1.3*ease(tm));
+ const tY=t<1.9?400:400-ease(tm)*250;
+ if(t>=1.25){trophy(640,tY,tS*1,1);
+  // искры
+  if(t<2.4){for(let i=0;i<10;i++){const a=i*0.628+.3,d=seg(t,1.3,2.0)*(170+i%3*40),al=1-seg(t,1.3,2.2);g.globalAlpha=fade*al;g.fillStyle=Y;star(640+Math.cos(a)*d,400+Math.sin(a)*d,10,4);g.fill()}g.globalAlpha=fade}}
+ // карточки
+ const win=seg(t,5.1,5.8);
+ for(let i=0;i<3;i++){
+  const ti=seg(t,2.0+i*.18,2.7+i*.18),x0=CX+(1-ease(ti))*-700;
+  if(ti<=0)continue;
+  const isW=i===1;let a=fade,sc=1;if(t>5.1){if(!isW)a*=1-.65*ease(win);else sc=1+.05*ease(win)}
+  g.save();g.globalAlpha=a;g.translate(x0+CW/2,cardY[i]+CH/2);g.scale(sc,sc);g.translate(-CW/2,-CH/2);
+  if(isW&&t>5.1){g.shadowColor='rgba(255,210,31,.55)';g.shadowBlur=36*ease(win)}
+  g.fillStyle='#161616';rr(0,0,CW,CH,26);g.fill();g.shadowBlur=0;
+  g.strokeStyle=isW&&t>5.1?Y:'#2a2a2a';g.lineWidth=isW&&t>5.1?4:2;rr(0,0,CW,CH,26);g.stroke();
+  g.fillStyle='#262626';g.beginPath();g.arc(58,CH/2,36,0,7);g.fill();person(58,CH/2+2,34,['#ffd21f','#ffb800','#fff3b0'][i]);
+  // полоса
+  let arrived=0;for(const v of votes)if(v.id===i){const p=(t-v.t0-.6);arrived+=ease(p/0.25)}
+  const frac=arrived/13;g.fillStyle='#262626';rr(120,CH/2-14,560,28,14);g.fill();
+  if(frac>0){g.fillStyle=grad(0,CH);rr(120,CH/2-14,Math.max(28,560*frac),28,14);g.fill()}
+  g.restore();
+ }
+ // летящие голоса
+ for(const v of votes){const p=(t-v.t0)/0.6;if(p<=0||p>=1)continue;const e=ease(p);
+  const tx2=CX+120+Math.min(560,560*(v.k+1)/26)+20,ty2=cardY[v.id]+CH/2;
+  const x=v.sx+(tx2-v.sx)*e,y=760+(ty2-760)*e-Math.sin(p*Math.PI)*90;
+  g.save();g.globalAlpha=fade*(1-.4*p);g.fillStyle=Y;star(x,y,18-6*p,7-2*p,p*6);g.fill();g.restore()}
+ // корона и конфетти
+ if(t>5.3){const cp=seg(t,5.3,6.0),sc=1+.05*ease(win);
+  // центр аватарки победителя с учётом увеличения карточки: карточка масштабируется вокруг своего центра
+  const ax=CX+CW/2+(58-CW/2)*sc, ay=cardY[1]+CH/2+2*sc, top=ay-36*sc;
+  const cyF=top-11*sc;
+  crown(ax,cyF-(1-back(cp))*220,.85*sc)}
+ if(t>5.5){const tt2=t-5.5;for(const q of conf){const x=CX+CW/2+Math.cos(q.a)*q.v*tt2,y=cardY[1]+10+Math.sin(q.a)*q.v*tt2+520*tt2*tt2;
+  if(y>760)continue;g.save();g.globalAlpha=fade*cl(1.6-tt2*.55);g.translate(x,y);g.rotate(q.r+tt2*7);g.fillStyle=q.c;g.fillRect(-q.w/2,-q.h/2,q.w,q.h);g.restore()}}
+ // финал: монета и название бота
+ const L=seg(t,7.5,8.1)*(1-seg(t,8.6,9));
+ if(L>0){g.globalAlpha=L;const k=.85+.15*ease(seg(t,7.5,8.2));g.save();g.translate(640,290);g.scale(k,k);
+  g.shadowColor='rgba(255,210,31,.5)';g.shadowBlur=60;g.fillStyle=grad(-100,100);g.beginPath();g.arc(0,0,100,0,7);g.fill();g.shadowBlur=0;
+  g.fillStyle='#0a0a0a';star(0,0,62,25);g.fill();g.restore();
+  g.textAlign='center';g.fillStyle='#f6f4ec';g.font='900 112px "Arial Black",Arial,sans-serif';g.fillText('ТРИУМФ',640,500);
+  g.fillStyle=Y;g.font='700 30px Arial,sans-serif';g.fillText('П Р Е М И И   В   T E L E G R A M',640,556)}
+ g.globalAlpha=1;
+}
+window.frame=frame;window.DUR=DUR;frame(0);
+</script></body></html>
