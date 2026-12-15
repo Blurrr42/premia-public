@@ -1,125 +1,135 @@
-"""Веб-сервер: статические файлы мини-приложения и REST API (aiohttp)."""
+"""Веб-сервер мини-приложения Premia (совместим с FadeHost и GitHub Pages)."""
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
+from typing import Any, Optional
 
 from aiohttp import web
 
-from .. import repo
-from ..ctx import ctx
-from ..service import AwardError
-from . import api
-from .auth import validate_init_data
+from . import api as api_module
 
-log = logging.getLogger("premia.web")
-STATIC = Path(__file__).parent / "static"
-DEV_MODE = os.getenv("DEV_MODE", "").strip() == "1"  # только для локальной отладки, не включайте на Railway
+logger = logging.getLogger("premia.web")
 
-
-async def authenticate(request: web.Request) -> int:
-    init = request.headers.get("X-Init-Data") or request.query.get("auth", "")
-    user = validate_init_data(init, ctx.cfg.bot_token)
-    dev = request.headers.get("X-Dev-User") or request.query.get("dev", "")
-    if not user and DEV_MODE and dev.isdigit():
-        user = {"id": int(dev), "first_name": "Dev"}
-    if not user:
-        raise api.ApiError(401, "Откройте приложение из Telegram")
-    uid = user["id"]
-    banned = await ctx.db.run(
-        lambda c: bool((repo.upsert_user(c, uid, user.get("username"), user.get("first_name")) or {}).get("banned"))
-    )
-    if banned and uid not in ctx.cfg.admin_ids:
-        raise api.ApiError(403, "Доступ ограничен")
-    return uid
-
-
-def wrap(fn):
-    async def handler(request: web.Request) -> web.Response:
-        try:
-            uid = await authenticate(request)
-            body = {}
-            if request.method in ("POST", "PUT", "PATCH") and request.can_read_body:
-                try:
-                    body = await request.json()
-                except ValueError:
-                    raise api.ApiError(400, "Некорректный JSON") from None
-                if not isinstance(body, dict):
-                    raise api.ApiError(400, "Некорректный JSON")
-            data = await fn(uid, dict(request.match_info), dict(request.query), body)
-            return web.json_response(data)
-        except api.ApiError as e:
-            return web.json_response({"error": e.message}, status=e.status)
-        except AwardError as e:
-            return web.json_response({"error": str(e)}, status=400)
-        except Exception:  # noqa: BLE001
-            log.exception("API error on %s", request.path)
-            return web.json_response({"error": "Внутренняя ошибка сервера"}, status=500)
-
-    return handler
-
-
-async def upload_handler(request: web.Request) -> web.Response:
-    try:
-        uid = await authenticate(request)
-        reader = await request.multipart()
-        field = await reader.next()
-        if field is None:
-            raise api.ApiError(400, "Нет файла")
-        data = bytes(await field.read(decode=False))
-        return web.json_response(await api.upload(uid, data))
-    except api.ApiError as e:
-        return web.json_response({"error": e.message}, status=e.status)
-    except Exception:  # noqa: BLE001
-        log.exception("upload error")
-        return web.json_response({"error": "Внутренняя ошибка сервера"}, status=500)
-
-
-async def photo_handler(request: web.Request) -> web.Response:
-    try:
-        uid = await authenticate(request)
-        data = await api.nominee_photo(uid, int(request.match_info["nid"]))
-        return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
-    except api.ApiError as e:
-        return web.Response(status=e.status, text=e.message)
-    except Exception:  # noqa: BLE001
-        log.exception("photo error")
-        return web.Response(status=500)
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 @web.middleware
-async def no_cache(request: web.Request, handler):
-    resp = await handler(request)
-    if not request.path.startswith("/api/nphoto") and "Cache-Control" not in resp.headers:
-        resp.headers["Cache-Control"] = "no-cache"
-    return resp
+async def cors_middleware(request: web.Request, handler):
+    """Разрешает запросы с GitHub Pages и Telegram WebApp."""
+    if request.method == "OPTIONS":
+        response = web.Response(status=204)
+    else:
+        response = await handler(request)
+
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Headers"] = (
+        "Content-Type, X-Init-Data, X-Telegram-Init-Data, Authorization"
+    )
+    response.headers["Access-Control-Allow-Methods"] = (
+        "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+    )
+    response.headers["Access-Control-Max-Age"] = "86400"
+    return response
 
 
-async def index(request: web.Request) -> web.FileResponse:
-    return web.FileResponse(STATIC / "index.html")
+@web.middleware
+async def no_cache_middleware(request: web.Request, handler):
+    """Отключает кэширование ответов API."""
+    response = await handler(request)
+    if request.path.startswith("/api"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 
-async def health(request: web.Request) -> web.Response:
-    return web.Response(text="ok")
+async def _healthz(_request: web.Request) -> web.Response:
+    return web.json_response({"status": "ok"})
 
 
-def make_app() -> web.Application:
-    app = web.Application(client_max_size=8 * 1024 * 1024, middlewares=[no_cache])
-    app.router.add_get("/", index)
-    app.router.add_get("/healthz", health)
-    for method, path, fn in api.ROUTES:
-        app.router.add_route(method, path, wrap(fn))
-    app.router.add_post("/api/upload", upload_handler)
-    app.router.add_get("/api/nphoto/{nid}", photo_handler)
-    app.router.add_static("/static", STATIC, show_index=False)
-    return app
+def _connect_api(app: web.Application, ctx: Any) -> None:
+    """Подключает маршруты из bot/webapp/api.py независимо от способа регистрации."""
+    # 1. Если в api.py объявлены RouteTableDef (routes / api_routes / router)
+    for attr in ("routes", "api_routes", "router"):
+        routes_obj = getattr(api_module, attr, None)
+        if isinstance(routes_obj, web.RouteTableDef):
+            app.add_routes(routes_obj)
+            break
+
+    # 2. Если в api.py есть функция настройки маршрутов
+    for func_name in (
+        "setup_routes",
+        "setup_api",
+        "register_routes",
+        "init_routes",
+        "add_routes",
+    ):
+        fn = getattr(api_module, func_name, None)
+        if callable(fn):
+            try:
+                fn(app, ctx)
+            except TypeError:
+                try:
+                    fn(app)
+                except TypeError:
+                    fn(ctx)
+            break
 
 
-async def start_web() -> web.AppRunner:
-    runner = web.AppRunner(make_app())
+def _setup_static(app: web.Application) -> None:
+    """Раздаёт статику мини-приложения, если папка static существует."""
+    if STATIC_DIR.exists() and STATIC_DIR.is_dir():
+        app.router.add_static("/static", STATIC_DIR, name="static")
+
+    async def index_handler(_request: web.Request) -> web.StreamResponse:
+        index_file = STATIC_DIR / "index.html"
+        if index_file.exists():
+            return web.FileResponse(
+                index_file,
+                headers={"Cache-Control": "no-cache"},
+            )
+        return web.Response(text="Premia WebApp API is running", content_type="text/plain")
+
+    app.router.add_get("/", index_handler)
+
+
+async def start_web(ctx: Optional[Any] = None) -> web.AppRunner:
+    """Запускает HTTP-сервер мини-приложения на порту из PORT / config."""
+    cfg = getattr(ctx, "cfg", None) if ctx is not None else None
+
+    if cfg is None:
+        try:
+            from ..config import load_config
+
+            cfg = load_config()
+        except Exception:
+            cfg = None
+
+    host = getattr(cfg, "webapp_host", None) or "0.0.0.0"
+    port = getattr(cfg, "webapp_port", None) or getattr(cfg, "port", None)
+    if not port:
+        import os
+
+        try:
+            port = int(os.getenv("PORT", "8080"))
+        except ValueError:
+            port = 8080
+
+    app = web.Application(middlewares=[cors_middleware, no_cache_middleware])
+    app["ctx"] = ctx
+    app["cfg"] = cfg
+
+    app.router.add_get("/healthz", _healthz)
+    _connect_api(app, ctx)
+    _setup_static(app)
+
+    runner = web.AppRunner(app, access_log=None)
     await runner.setup()
-    site = web.TCPSite(runner, "0.0.0.0", ctx.cfg.port)
+
+    site = web.TCPSite(runner, host, int(port))
     await site.start()
-    log.info("Мини-приложение: порт %s, адрес %s", ctx.cfg.port, ctx.cfg.webapp_url or "(WEBAPP_URL не задан)")
+
+    webapp_url = getattr(cfg, "webapp_url", "") or ""
+    logger.info("Мини-приложение: порт %s, адрес %s", port, webapp_url)
+
     return runner
