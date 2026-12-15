@@ -2,6 +2,7 @@
 (() => {
   'use strict';
 
+  const API_BASE = 'https://premia-bot.fadehost.app';
   const tg = window.Telegram && window.Telegram.WebApp;
   const IN_TG = !!(tg && tg.initData);
   const qs = new URLSearchParams(location.search);
@@ -66,7 +67,7 @@
     const headers = { 'Content-Type': 'application/json' };
     if (IN_TG) headers['X-Init-Data'] = tg.initData;
     else if (DEV_USER) headers['X-Dev-User'] = DEV_USER;
-    const r = await fetch('/api' + path, { method: method || 'GET', headers, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch(API_BASE + '/api' + path, { method: method || 'GET', headers, body: body ? JSON.stringify(body) : undefined });
     let data = {};
     try { data = await r.json(); } catch (e) { /* пусто */ }
     if (!r.ok) throw new Error(data.error || 'Ошибка ' + r.status);
@@ -157,7 +158,7 @@
     fd.append('file', blob, 'photo.jpg');
     const headers = {};
     if (IN_TG) headers['X-Init-Data'] = tg.initData; else if (DEV_USER) headers['X-Dev-User'] = DEV_USER;
-    const r = await fetch('/api/upload', { method: 'POST', headers, body: fd });
+    const r = await fetch(API_BASE + '/api/upload', { method: 'POST', headers, body: fd });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'Не удалось загрузить фото');
     return data.file_id;
