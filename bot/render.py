@@ -47,16 +47,18 @@ def app_link(cfg, param: str) -> str:
     return start_link(cfg, param)
 
 
+def award_ref(a: dict) -> str:
+    return a.get("code") or str(a["id"])
+
+
 def open_link(cfg, a: dict) -> str:
-    """Ссылка «Открыть»: ведёт в приватный чат с ботом для показа виджета."""
-    code = a.get("code")
-    return start_link(cfg, f"widget_{code}" if code else f"widget_{a['id']}")
+    """Ссылка «Открыть»: открывает карточку премии/итоги в мини-приложении."""
+    return app_link(cfg, f"a_{a['id']}")
 
 
 def live_link(cfg, a: dict) -> str:
     """Ссылка «Эфир»: открывает эфир премии в мини-приложении."""
-    code = a.get("code")
-    return app_link(cfg, f"e_{code}" if code else f"l_{a['id']}")
+    return app_link(cfg, f"l_{a['id']}")
 
 
 def plural_votes(n: int) -> str:
@@ -119,7 +121,7 @@ def render_post(v: dict, cfg, private: bool = False) -> tuple[str, InlineKeyboar
     if status == "active":
         for r in v.get("reqs") or []:
             t = esc(r["title"])
-            subs.append(f'【{t}】(https://t.me/{r["username"]})' if r.get("username") else t)
+            subs.append(f'<a href="https://t.me/{esc(r["username"])}">{t}</a>' if r.get("username") else t)
     if subs:
         lines.append("👥 Голосовать могут подписчики: " + ", ".join(subs))
     lines.append("")
@@ -127,10 +129,10 @@ def render_post(v: dict, cfg, private: bool = False) -> tuple[str, InlineKeyboar
     if status in ("active", "finished") and noms:
         show_counts = mode == "vote" and not v["hidden"]
         ordered = sorted(noms, key=lambda n: (-(n["votes"] or 0), n["id"]))
-        if show_counts:
-            total = v["total"]
+        total = v["total"] if show_counts else 0
         top = max(3, getattr(cfg, "widget_top", 10))
         shown = ordered[:top] if (show_counts and status == "active") else ordered
+
         for i, n in enumerate(shown):
             mark = "🏆 " if n["is_winner"] else ""
             if show_counts:
@@ -142,9 +144,10 @@ def render_post(v: dict, cfg, private: bool = False) -> tuple[str, InlineKeyboar
                 lines.append(f"{bar(pct)} {pct_text(pct)}")
             else:
                 lines.append(f"{mark}• {esc(n['name'])}")
+
         if len(shown) < len(ordered):
             lines.append(f"…и ещё {len(ordered) - len(shown)} в приложении")
-        if mode == "vote":
+        if show_counts:
             lines.append("")
             lines.append(f"Всего голосов: {v['total']}")
     elif status == "active":
@@ -165,16 +168,17 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
 
     rows: list[list[InlineKeyboardButton]] = []
 
-    if v["can_vote"] and a["mode"] == "vote":
+    if v["can_vote"] and a["mode"] == "vote" and a["status"] == "active":
         per_row = 1 if len(noms) <= 12 else 2
         row: list[InlineKeyboardButton] = []
+        vote_icon = "⭐ " if a["vote_price"] else "🗳 "
         for n in noms:
             label = n["name"] if n["votes"] is None else f"{n['name']} · {n['votes']}"
             if len(label) > 40:
                 label = label[:39] + "…"
             row.append(
                 InlineKeyboardButton(
-                    text=("⭐ " if a["vote_price"] else "🗳 ") + label if per_row == 1 else label,
+                    text=(vote_icon + label if per_row == 1 else label),
                     callback_data=f"v:{a['id']}:{n['id']}",
                 )
             )
@@ -186,7 +190,7 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
 
     foot: list[InlineKeyboardButton] = []
 
-    if v["can_join"]:
+    if v["can_join"] and a["status"] == "active":
         foot.append(
             InlineKeyboardButton(
                 text="➕ Участвовать",
@@ -194,26 +198,32 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
             )
         )
 
-    # «Открыть» всегда ведёт в приватный чат с ботом (виджет)
-    foot.append(
-        InlineKeyboardButton(
-            text="🏆 Открыть",
-            url=open_link(cfg, a),
-        )
-    )
-
-    # «Эфир» только для активной премии
-    if a["status"] == "active" and cfg.webapp_url:
+    # Кнопка «Открыть»: для активной — премия, для завершённой — итоги (тоже премия в мини-аппе)
+    if a["status"] == "finished":
         foot.append(
             InlineKeyboardButton(
-                text="📺 Эфир",
-                url=live_link(cfg, a),
+                text="📱 Открыть",
+                url=open_link(cfg, a),
             )
         )
+    else:
+        foot.append(
+            InlineKeyboardButton(
+                text="🏆 Открыть",
+                url=open_link(cfg, a),
+            )
+        )
+        if a["status"] == "active" and cfg.webapp_url:
+            foot.append(
+                InlineKeyboardButton(
+                    text="📺 Эфир",
+                    url=live_link(cfg, a),
+                )
+            )
 
     rows.append(foot)
 
-    if private and a["mode"] == "vote" and wstate.available():
+    if private and a["status"] == "active" and a["mode"] == "vote" and wstate.available():
         rows.append(
             [
                 InlineKeyboardButton(
