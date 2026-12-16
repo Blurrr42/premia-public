@@ -20,7 +20,6 @@
     busy: false,
   };
 
-  // ---------- утилиты ----------
   const esc = (s) =>
     String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
       '&': '&',
@@ -42,12 +41,12 @@
   const hap = (t) => {
     try {
       tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(t || 'light');
-    } catch (e) { /* нет */ }
+    } catch (e) {}
   };
   const hapN = (t) => {
     try {
       tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred(t);
-    } catch (e) { /* нет */ }
+    } catch (e) {}
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -65,7 +64,6 @@
     return window.confirm(text);
   }
 
-  // Часовые пояса России: смещение от Москвы (МСК = 0)
   const ZONES = [
     [-1, 'Калининград'], [0, 'Москва'], [1, 'Самара'], [2, 'Екатеринбург'],
     [3, 'Омск'], [4, 'Красноярск'], [5, 'Иркутск'], [6, 'Якутск'],
@@ -114,7 +112,7 @@
       body: body ? JSON.stringify(body) : undefined,
     });
     let data = {};
-    try { data = await r.json(); } catch (e) { /* пусто */ }
+    try { data = await r.json(); } catch (e) {}
     if (!r.ok) throw new Error(data.error || 'Ошибка ' + r.status);
     return data;
   }
@@ -134,7 +132,6 @@
     }
   }
 
-  // ---------- главная кнопка ----------
   let mainFn = null;
   function setMain(text, fn) {
     mainFn = fn;
@@ -167,7 +164,6 @@
     if (btn) btn.disabled = b;
   }
 
-  // ---------- модальное окно ----------
   function openModal(html, mount) {
     $modal.innerHTML = `${html}`;
     $modal.hidden = false;
@@ -176,7 +172,6 @@
   }
   function closeModal() { $modal.hidden = true; $modal.innerHTML = ''; }
 
-  // ---------- фото ----------
   function pickFile() {
     return new Promise((resolve) => {
       const inp = document.createElement('input');
@@ -216,12 +211,11 @@
     else if (DEV_USER) headers['X-Dev-User'] = DEV_USER;
     const r = await fetch(API_BASE + '/api/upload', { method: 'POST', headers, body: fd });
     let data = {};
-    try { data = await r.json(); } catch (e) { /* пусто */ }
+    try { data = await r.json(); } catch (e) {}
     if (!r.ok) throw new Error(data.error || 'Ошибка загрузки фото');
     return data.url;
   }
 
-  // ---------- шапка ----------
   function header(title, back) {
     return `
       <header class="top">
@@ -229,7 +223,6 @@
       </header>`;
   }
 
-  // ---------- роутер ----------
   function clearTimer() {
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
     if (S.tick) { clearInterval(S.tick); S.tick = null; }
@@ -252,7 +245,7 @@
     clearTimer();
     closeModal();
     setMain('', null);
-    try { tg && tg.disableClosingConfirmation && tg.disableClosingConfirmation(); } catch (e) { /* нет */ }
+    try { tg && tg.disableClosingConfirmation && tg.disableClosingConfirmation(); } catch (e) {}
 
     const h = location.hash.startsWith('#/') ? location.hash.slice(1) : '/';
     const [path, query] = h.split('?');
@@ -280,7 +273,6 @@
     }
   }
 
-  // ---------- главная ----------
   const TABS = [
     ['mine', 'Мои'],
     ['joined', 'Участвую'],
@@ -316,7 +308,7 @@
 
   function profilePhoto() {
     const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
-    return u && u.photo_url ? `[Image 4]` : '';
+    return u && u.photo_url ? `[Image 7]` : '';
   }
 
   async function viewHome() {
@@ -330,7 +322,6 @@
       <div class="list">${list.map(cardHtml).join('') || '<div class="empty">Пока ничего нет</div>'}</div>`;
   }
 
-  // ---------- премия ----------
   async function viewAward(id) {
     $app.innerHTML = header('Загрузка...', true);
     const a = await api('/awards/' + id);
@@ -370,7 +361,7 @@
 
     const nomsHtml = noms.map((n) => {
       const pct = showVotes && total ? Math.round((n.votes / total) * 100) : 0;
-      const ava = n.photo ? `[Image 5]` : `[Image 6]`;
+      const ava = n.photo ? `[Image 8]` : `[Image 9]`;
       const mineVote = a.my_vote === n.id;
       const acts = [];
       if (a.can_vote && a.vote_price && !(a.sub_required && !a.subscribed)) {
@@ -477,7 +468,6 @@
     }, 5000);
   }
 
-  // ---------- действия ----------
   async function vote(awardId, nomId) {
     hap();
     try {
@@ -626,7 +616,6 @@
     navigator.clipboard.writeText(code).then(() => toast('Скопировано'));
   }
 
-  // ---------- создание ----------
   async function viewCreate(fromId) {
     $app.innerHTML = header('Новая премия', true) + `
       <div class="card">
@@ -647,7 +636,6 @@
     };
   }
 
-  // ---------- профиль / магазин ----------
   async function viewProfile() {
     $app.innerHTML = header('Профиль', true) + '<div class="card">Загрузка...</div>';
     if (!S.me) S.me = await api('/me');
@@ -702,7 +690,6 @@
       </div>`;
   }
 
-  // ---------- навигация ----------
   const NAV = [
     ['mine', 'Мои'],
     ['joined', 'Участвую'],
@@ -735,7 +722,6 @@
       b.classList.toggle('on', b.dataset.k === S.tab));
   }
 
-  // ---------- обработка start_param из ссылок t.me/...?startapp=... ----------
   function handleStartParam() {
     const startParam =
       (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) ||
@@ -744,24 +730,20 @@
 
     if (!startParam) return;
 
-    // p_<code> или a_<id> — открыть карточку премии
     if (startParam.startsWith('p_') || startParam.startsWith('a_')) {
       const key = startParam.slice(2);
-      // Если это числовой id — открываем напрямую, иначе ищем по коду через API
       if (/^\d+$/.test(key)) {
         location.hash = `#/a/${key}`;
       } else {
-        // Если в ссылке используется код премии, получаем id через API
         api('/awards/by_code/' + encodeURIComponent(key))
           .then((res) => {
             if (res && res.id) location.hash = `#/a/${res.id}`;
           })
-          .catch(() => { /* остаёмся на главной */ });
+          .catch(() => {});
       }
       return;
     }
 
-    // e_<code> или l_<id> — открыть эфир премии
     if (startParam.startsWith('e_') || startParam.startsWith('l_')) {
       const key = startParam.slice(2);
       if (/^\d+$/.test(key)) {
@@ -777,7 +759,6 @@
     }
   }
 
-  // ---------- запуск ----------
   window.addEventListener('hashchange', route);
   window.addEventListener('load', () => {
     if (tg) {
