@@ -45,13 +45,17 @@ def app_link(cfg, param: str) -> str:
     return start_link(cfg, param)
 
 
+def award_ref(a: dict) -> str:
+    return a.get("code") or str(a["id"])
+
+
 def open_link(cfg, a: dict) -> str:
     """В чате/канале: перекидывает в ЛС бота с payload a_<id> -> show_award -> виджет."""
     return start_link(cfg, f"a_{a['id']}")
 
 
 def live_link(cfg, a: dict) -> str:
-    """«Эфир»: открывает эфир в мини-приложении (или в ЛС бота с кнопкой web_app)."""
+    """«Эфир»: открывает эфир в мини-приложении (или через ЛС бота)."""
     return app_link(cfg, f"l_{a['id']}")
 
 
@@ -165,6 +169,20 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
     if a["status"] in ("draft", "cancelled"):
         return None
 
+    # Завершённая премия: строго одна кнопка «📱 Открыть» (открывает итоги)
+    if a["status"] == "finished":
+        if private and cfg.webapp_url:
+            btn = InlineKeyboardButton(
+                text="📱 Открыть",
+                web_app=WebAppInfo(url=_app_url(cfg, f"/a/{a['id']}")),
+            )
+        else:
+            btn = InlineKeyboardButton(
+                text="📱 Открыть",
+                url=open_link(cfg, a),
+            )
+        return InlineKeyboardMarkup(inline_keyboard=[[btn]])
+
     rows: list[list[InlineKeyboardButton]] = []
 
     if v["can_vote"] and a["mode"] == "vote" and a["status"] == "active":
@@ -197,14 +215,12 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
             )
         )
 
-    open_text = "📱 Открыть" if a["status"] == "finished" else "🏆 Открыть"
-
     if private:
-        # В ЛС бота (в т.ч. в виджете): «Открыть» и «Эфир» открывают экраны мини-аппа
+        # В ЛС бота (и в виджете): «Открыть» и «Эфир» открывают экраны мини-аппа
         if cfg.webapp_url:
             foot.append(
                 InlineKeyboardButton(
-                    text=open_text,
+                    text="🏆 Открыть",
                     web_app=WebAppInfo(url=_app_url(cfg, f"/a/{a['id']}")),
                 )
             )
@@ -218,16 +234,16 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
         else:
             foot.append(
                 InlineKeyboardButton(
-                    text=open_text,
+                    text="🏆 Открыть",
                     url=open_link(cfg, a),
                 )
             )
     else:
-        # Чат/канал: «Открыть» перекидывает в ЛС бота (там придёт пост + виджет),
+        # В чате/канале: «Открыть» перекидывает в ЛС бота (там придёт пост + виджет),
         # «Эфир» открывает эфир в мини-аппе
         foot.append(
             InlineKeyboardButton(
-                text=open_text,
+                text="🏆 Открыть",
                 url=open_link(cfg, a),
             )
         )
