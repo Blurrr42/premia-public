@@ -40,21 +40,19 @@ def start_link(cfg, payload: str) -> str:
 def app_link(cfg, param: str) -> str:
     if cfg.webapp_shortname:
         return f"https://t.me/{cfg.bot_username}/{cfg.webapp_shortname}?startapp={param}"
-    return f"https://t.me/{cfg.bot_username}?startapp={param}"
-
-
-def award_ref(a: dict) -> str:
-    return a.get("code") or str(a["id"])
+    if getattr(cfg, "has_main_app", False):
+        return f"https://t.me/{cfg.bot_username}?startapp={param}"
+    return start_link(cfg, param)
 
 
 def open_link(cfg, a: dict) -> str:
-    """В чате/канале: перекидывает в ЛС бота с payload p_... (там придёт виджет)."""
-    return start_link(cfg, f"p_{award_ref(a)}")
+    """В чате/канале: перекидывает в ЛС бота с payload a_<id> -> show_award -> виджет."""
+    return start_link(cfg, f"a_{a['id']}")
 
 
 def live_link(cfg, a: dict) -> str:
-    """«Эфир»: сразу открывает эфир в мини-приложении (числовой id)."""
-    return app_link(cfg, f"e_{a['id']}")
+    """«Эфир»: открывает эфир в мини-приложении (или в ЛС бота с кнопкой web_app)."""
+    return app_link(cfg, f"l_{a['id']}")
 
 
 def _app_url(cfg, path: str) -> str:
@@ -202,7 +200,7 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
     open_text = "📱 Открыть" if a["status"] == "finished" else "🏆 Открыть"
 
     if private:
-        # ЛС бота: и «Открыть», и «Эфир» открывают нужный экран мини-приложения
+        # В ЛС бота (в т.ч. в виджете): «Открыть» и «Эфир» открывают экраны мини-аппа
         if cfg.webapp_url:
             foot.append(
                 InlineKeyboardButton(
@@ -225,7 +223,8 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
                 )
             )
     else:
-        # Чат/канал: «Открыть» ведёт в ЛС бота за виджетом, «Эфир» сразу открывает эфир в мини-аппе
+        # Чат/канал: «Открыть» перекидывает в ЛС бота (там придёт пост + виджет),
+        # «Эфир» открывает эфир в мини-аппе
         foot.append(
             InlineKeyboardButton(
                 text=open_text,
