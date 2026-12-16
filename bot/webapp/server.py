@@ -1,7 +1,6 @@
 """Веб-сервер мини-приложения Premia (единый хостинг на FadeHost)."""
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 from pathlib import Path
@@ -24,10 +23,9 @@ def _find_static_dir() -> Optional[Path]:
         ROOT / "webapp" / "static",
         ROOT / "static",
         ROOT / "bot" / "webapp" / "static",
-        ROOT,
     ]
     for path in candidates:
-        if path.is_dir() and ((path / "index.html").exists() or list(path.glob("*.js"))):
+        if path.is_dir() and (path / "index.html").exists():
             return path
     for path in candidates:
         if path.is_dir():
@@ -53,28 +51,22 @@ async def _healthz(_request: web.Request) -> web.Response:
     except Exception as exc:
         routes = [f"error: {exc}"]
 
-    return web.json_response(
-        {
-            "status": "ok",
-            "cwd": str(Path.cwd()),
-            "here": str(HERE),
-            "root": str(ROOT),
-            "static_dir": str(static_dir) if static_dir else None,
-            "index_exists": bool(static_dir and (static_dir / "index.html").exists()),
-            "api_file": getattr(api_module, "__file__", None),
-            "api_attrs": [n for n in dir(api_module) if not n.startswith("_")],
-            "routes": routes,
-        }
-    )
+    return web.json_response({
+        "status": "ok",
+        "static_dir": str(static_dir) if static_dir else None,
+        "index_exists": bool(static_dir and (static_dir / "index.html").exists()),
+        "app_js_exists": bool(static_dir and (static_dir / "app.js").exists()),
+        "routes": routes,
+    })
 
 
-def _connect_api(app: web.Application, ctx: Any) -> None:
+def _connect_api(app: web.Application, ctx_obj: Any) -> None:
     for attr in ("routes", "api_routes", "router", "route_table"):
         obj = getattr(api_module, attr, None)
         if isinstance(obj, web.RouteTableDef):
             app.add_routes(obj)
             logger.info("API: подключены маршруты из api.%s", attr)
-            break
+            return
 
     for func_name in (
         "setup_routes", "setup_api", "register_routes", "register_api",
@@ -84,14 +76,14 @@ def _connect_api(app: web.Application, ctx: Any) -> None:
         fn = getattr(api_module, func_name, None)
         if callable(fn):
             try:
-                fn(app, ctx)
+                fn(app, ctx_obj)
             except TypeError:
                 try:
                     fn(app)
                 except TypeError:
-                    fn(ctx)
+                    fn(ctx_obj)
             logger.info("API: вызвана функция api.%s", func_name)
-            break
+            return
 
 
 def _setup_static(app: web.Application) -> None:
@@ -121,24 +113,17 @@ def _setup_static(app: web.Application) -> None:
     except Exception as exc:
         logger.warning("add_static /: %s", exc)
 
-    for filename in ("app.js", "style.css", "favicon.ico", "manifest.json"):
-        file_path = static_dir / filename
-        if file_path.exists():
-            async def _serve_file(_request, fp=file_path):
-                return web.FileResponse(fp)
-            try:
-                app.router.add_get(f"/{filename}", _serve_file)
-            except Exception:
-                pass
 
+async def start_web(ctx_arg: Optional[Any] = None) -> web.AppRunner:
+    ctx_obj = ctx_arg
+    if ctx_obj is None:
+        try:
+            from ..ctx import ctx as global_ctx
+            ctx_obj = global_ctx
+        except Exception:
+            ctx_obj = None
 
-async def start_web(ctx: Optional[Any] = None) -> web.AppRunner:
-    cfg = None
-    if ctx is not None:
-        cfg = getattr(ctx, "cfg", None)
-        if cfg is None and hasattr(ctx, "port"):
-            cfg = ctx
-
+    cfg = getattr(ctx_obj, "cfg", None) if ctx_obj is not None else None
     if cfg is None:
         try:
             from ..config import load_config
@@ -154,11 +139,11 @@ async def start_web(ctx: Optional[Any] = None) -> web.AppRunner:
         port = 8080
 
     app = web.Application(middlewares=[no_cache_middleware])
-    app["ctx"] = ctx
+    app["ctx"] = ctx_obj
     app["cfg"] = cfg
 
     app.router.add_get("/healthz", _healthz)
-    _connect_api(app, ctx)
+    _connect_api(app, ctx_obj)
     _setup_static(app)
 
     runner = web.AppRunner(app, access_log=None)
