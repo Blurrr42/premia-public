@@ -84,6 +84,8 @@ async def setup_profile() -> None:
             await bot.delete_my_commands(scope=BotCommandScopeChat(chat_id=uid))
 
     await attempt(reset_admin_cmds, "сброс команд админов", ",".join(map(str, sorted(cfg.admin_ids))))
+
+    # Кнопка меню открывает мини-приложение по WEBAPP_URL
     menu = (lambda: bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="🏆 Премии", web_app=WebAppInfo(url=cfg.webapp_url)))) \
         if cfg.webapp_url else (lambda: bot.set_chat_menu_button(menu_button=MenuButtonDefault()))
     await attempt(menu, "кнопку меню", "🏆 Премии" + (cfg.webapp_url or "default"))
@@ -121,7 +123,8 @@ async def main() -> None:
     service.MAX_NOMINEES = cfg.max_nominees
     repo.FARM_BURST = cfg.antibot_burst
 
-    # веб-сервер поднимаем первым: пока бот настраивает профиль и восстанавливает базу, Railway уже получает ответы
+    # веб-сервер поднимаем первым: пока бот настраивает профиль и восстанавливает базу,
+    # хостинг уже получает ответы от приложения
     from .webapp.server import start_web
 
     runner = await start_web()
@@ -136,9 +139,12 @@ async def main() -> None:
             "или создайте /newapp и задайте WEBAPP_SHORTNAME."
         )
     log.info("Бот @%s запущен. База: %s", cfg.bot_username, cfg.db_path)
+
+    # Проверка постоянного диска (Railway / FadeHost)
     on_railway = bool(os.getenv("RAILWAY_PROJECT_ID") or os.getenv("RAILWAY_ENVIRONMENT"))
     vol = os.getenv("RAILWAY_VOLUME_MOUNT_PATH", "").rstrip("/")
     abs_db = os.path.abspath(cfg.db_path)
+
     if on_railway and (not vol or not abs_db.startswith(vol + "/")):
         warn = (
             "⚠️ <b>База данных лежит не на постоянном диске.</b> После каждого деплоя все премии пропадут.\n\n"
@@ -153,6 +159,13 @@ async def main() -> None:
                 await ctx.bot.send_message(admin_id, warn)
             except Exception:  # noqa: BLE001
                 pass
+    elif not on_railway and os.path.isdir("/data") and not abs_db.startswith("/data/"):
+        log.warning(
+            "FadeHost: найден каталог /data, но DB_PATH=%s вне него. "
+            "Задайте DB_PATH=/data/premia.db, иначе база пропадёт при редеплое.",
+            cfg.db_path,
+        )
+
     try:
         await asyncio.wait_for(persist.restore_if_empty(), timeout=60)
     except Exception:  # noqa: BLE001
