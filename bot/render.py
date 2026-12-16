@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html
 from datetime import datetime, timedelta, timezone
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from . import tz as tzm
 from . import wstate
@@ -47,14 +47,10 @@ def app_link(cfg, param: str) -> str:
     return start_link(cfg, param)
 
 
-def award_ref(a: dict) -> str:
-    return a.get("code") or str(a["id"])
-
-
 def open_link(cfg, a: dict) -> str:
-    """Ссылка «Открыть»: открывает карточку премии в мини-приложении."""
+    """Ссылка «Открыть»: ведёт в приватный чат с ботом для показа виджета."""
     code = a.get("code")
-    return app_link(cfg, f"p_{code}" if code else f"a_{a['id']}")
+    return start_link(cfg, f"widget_{code}" if code else f"widget_{a['id']}")
 
 
 def live_link(cfg, a: dict) -> str:
@@ -169,18 +165,16 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
 
     rows: list[list[InlineKeyboardButton]] = []
 
-    # Кнопки голосования за участников
     if v["can_vote"] and a["mode"] == "vote":
         per_row = 1 if len(noms) <= 12 else 2
         row: list[InlineKeyboardButton] = []
         for n in noms:
             label = n["name"] if n["votes"] is None else f"{n['name']} · {n['votes']}"
-            icon = "⭐ " if a["vote_price"] else "⭐ "
             if len(label) > 40:
                 label = label[:39] + "…"
             row.append(
                 InlineKeyboardButton(
-                    text=icon + label if per_row == 1 else label,
+                    text=("⭐ " if a["vote_price"] else "🗳 ") + label if per_row == 1 else label,
                     callback_data=f"v:{a['id']}:{n['id']}",
                 )
             )
@@ -190,7 +184,6 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
         if row:
             rows.append(row)
 
-    # Нижние кнопки
     foot: list[InlineKeyboardButton] = []
 
     if v["can_join"]:
@@ -201,7 +194,7 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
             )
         )
 
-    # «Открыть» всегда ведёт в мини-приложение на карточку премии
+    # «Открыть» всегда ведёт в приватный чат с ботом (виджет)
     foot.append(
         InlineKeyboardButton(
             text="🏆 Открыть",
@@ -220,7 +213,6 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
 
     rows.append(foot)
 
-    # Виджет живого топа (если доступен)
     if private and a["mode"] == "vote" and wstate.available():
         rows.append(
             [
