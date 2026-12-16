@@ -23,16 +23,16 @@
   };
 
   const esc = (s) =>
-    String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;',
-    }[c]));
+    String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
 
   const plural = (n, a, b, c) => {
-    const m10 = n % 10, m100 = n % 100;
+    const m10 = n % 10;
+    const m100 = n % 100;
     if (m10 === 1 && m100 !== 11) return a;
     if (m10 >= 2 && m10 <= 4 && !(m100 >= 12 && m100 <= 14)) return b;
     return c;
@@ -144,7 +144,12 @@
       const d = document.createElement('div');
       d.id = 'dock';
       d.className = 'dock';
-      d.innerHTML = `<button id="dockBtn" class="btn" onclick="mainFn && mainFn()">${esc(text)}</button>`;
+      const btn = document.createElement('button');
+      btn.id = 'dockBtn';
+      btn.className = 'btn';
+      btn.textContent = text;
+      btn.onclick = () => { if (mainFn) mainFn(); };
+      d.appendChild(btn);
       document.body.appendChild(d);
     }
   }
@@ -384,7 +389,6 @@
         g.push(`<button class="btn" onclick="location.hash='#/create?from=${a.id}'">✏️ Изменить</button>`);
         g.push(`<button class="btn" onclick="publish(${a.id})">📢 В любой чат</button>`);
         g.push(`<button class="btn" onclick="publish(${a.id},true)">📢 В несколько чатов</button>`);
-        if (a.mode === 'vote') g.push(`<button class="btn" onclick="widgetTop(${a.id})">📊 Виджет-топ в личку</button>`);
         if (!a.hidden) {
           g.push(`<button class="btn" onclick="finishImage(${a.id})">🖼 Картинка итогов</button>`);
           g.push(`<button class="btn" onclick="csv(${a.id})">📄 Таблица CSV</button>`);
@@ -549,13 +553,6 @@
     } catch (e) { toast(e.message, true); }
   }
 
-  async function widgetTop(awardId) {
-    try {
-      await api(`/awards/${awardId}/widget`, 'POST');
-      toast('Виджет отправлен в личку');
-    } catch (e) { toast(e.message, true); }
-  }
-
   async function finishImage(awardId) {
     try {
       const { url } = await api(`/awards/${awardId}/image`);
@@ -702,43 +699,62 @@
   }
 
   function handleStartParam() {
+    // common.py для l_<id> открывает мини-апп по адресу /?l=<id>
+    const qLive = qs.get('l');
+    if (qLive && /^\d+$/.test(qLive)) {
+      if (location.hash !== `#/live/${qLive}`) {
+        location.hash = `#/live/${qLive}`;
+        return true;
+      }
+      return false;
+    }
+
     const startParam =
       (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) ||
       qs.get('tgWebAppStartParam') ||
       '';
 
-    if (!startParam) return;
+    if (!startParam) return false;
 
-    if (startParam.startsWith('p_') || startParam.startsWith('a_')) {
+    // a_<id> — числовой id премии
+    if (startParam.startsWith('a_') && /^\d+$/.test(startParam.slice(2))) {
+      location.hash = `#/a/${startParam.slice(2)}`;
+      return true;
+    }
+
+    // p_<code/id> — премия по коду или id
+    if (startParam.startsWith('p_')) {
       const key = startParam.slice(2);
       if (/^\d+$/.test(key)) {
         location.hash = `#/a/${key}`;
-      } else {
-        api('/awards/by_code/' + encodeURIComponent(key))
-          .then((res) => { if (res && res.id) location.hash = `#/a/${res.id}`; })
-          .catch(() => {});
+        return true;
       }
-      return;
+      api('/awards/by_code/' + encodeURIComponent(key))
+        .then((res) => { if (res && res.id) location.hash = `#/a/${res.id}`; })
+        .catch(() => {});
+      return false;
     }
 
+    // e_<code/id>, l_<id> — эфир
     if (startParam.startsWith('e_') || startParam.startsWith('l_')) {
       const key = startParam.slice(2);
       if (/^\d+$/.test(key)) {
         location.hash = `#/live/${key}`;
-      } else {
-        api('/awards/by_code/' + encodeURIComponent(key))
-          .then((res) => { if (res && res.id) location.hash = `#/live/${res.id}`; })
-          .catch(() => {});
+        return true;
       }
-      return;
+      api('/awards/by_code/' + encodeURIComponent(key))
+        .then((res) => { if (res && res.id) location.hash = `#/live/${res.id}`; })
+        .catch(() => {});
+      return false;
     }
+
+    return false;
   }
 
-  // Экспортируем всё, что вызывается из onclick в HTML
   Object.assign(window, {
     S, viewHome, viewAward, viewLive, viewCreate, viewProfile, viewShop,
     vote, buyVote, joinAward, checkSub, setWinner, removeNom, addNom,
-    finish, cancel, deleteDraft, publish, widgetTop, finishImage, csv,
+    finish, cancel, deleteDraft, publish, finishImage, csv,
     shareResults, repeatAward, manageBot, copyInline, topupSheet, closeModal,
   });
 
@@ -752,7 +768,7 @@
     if (tg && tg.BackButton) {
       tg.BackButton.onClick(goBack);
     }
-    handleStartParam();
-    route();
+    const changed = handleStartParam();
+    if (!changed) route();
   });
 })();
