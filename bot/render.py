@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html
 from datetime import datetime, timedelta, timezone
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from . import tz as tzm
 from . import wstate
@@ -39,12 +39,10 @@ def start_link(cfg, payload: str) -> str:
 
 
 def app_link(cfg, param: str) -> str:
-    """Ссылка, открывающая мини-приложение в Telegram."""
+    """Прямая ссылка, открывающая мини-приложение Telegram."""
     if cfg.webapp_shortname:
         return f"https://t.me/{cfg.bot_username}/{cfg.webapp_shortname}?startapp={param}"
-    if getattr(cfg, "has_main_app", False):
-        return f"https://t.me/{cfg.bot_username}?startapp={param}"
-    return start_link(cfg, param)
+    return f"https://t.me/{cfg.bot_username}?startapp={param}"
 
 
 def award_ref(a: dict) -> str:
@@ -52,13 +50,18 @@ def award_ref(a: dict) -> str:
 
 
 def open_link(cfg, a: dict) -> str:
-    """Ссылка «Открыть»: открывает карточку премии/итоги в мини-приложении."""
-    return app_link(cfg, f"a_{a['id']}")
+    """Ссылка в чате/канале: перекидывает в ЛС бота с payload p_..."""
+    return start_link(cfg, f"p_{award_ref(a)}")
 
 
 def live_link(cfg, a: dict) -> str:
     """Ссылка «Эфир»: открывает эфир премии в мини-приложении."""
-    return app_link(cfg, f"l_{a['id']}")
+    return app_link(cfg, f"e_{award_ref(a)}")
+
+
+def _private_app_url(cfg, path: str) -> str:
+    base = (cfg.webapp_url or "").rstrip("/")
+    return f"{base}/#{path}"
 
 
 def plural_votes(n: int) -> str:
@@ -198,18 +201,36 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
             )
         )
 
-    # Кнопка «Открыть»: для активной — премия, для завершённой — итоги (тоже премия в мини-аппе)
-    if a["status"] == "finished":
-        foot.append(
-            InlineKeyboardButton(
-                text="📱 Открыть",
-                url=open_link(cfg, a),
+    open_text = "📱 Открыть" if a["status"] == "finished" else "🏆 Открыть"
+
+    if private:
+        # В ЛС бота кнопка должна открывать премию в мини-приложении
+        if cfg.webapp_url:
+            foot.append(
+                InlineKeyboardButton(
+                    text=open_text,
+                    web_app=WebAppInfo(url=_private_app_url(cfg, f"/a/{a['id']}")),
+                )
             )
-        )
+            if a["status"] == "active":
+                foot.append(
+                    InlineKeyboardButton(
+                        text="📺 Эфир",
+                        web_app=WebAppInfo(url=_private_app_url(cfg, f"/live/{a['id']}")),
+                    )
+                )
+        else:
+            foot.append(
+                InlineKeyboardButton(
+                    text=open_text,
+                    url=open_link(cfg, a),
+                )
+            )
     else:
+        # В чате/канале «Открыть» перекидывает в ЛС бота (common.py пришлёт пост + виджет)
         foot.append(
             InlineKeyboardButton(
-                text="🏆 Открыть",
+                text=open_text,
                 url=open_link(cfg, a),
             )
         )
@@ -223,7 +244,8 @@ def post_markup(v: dict, cfg, private: bool = False) -> InlineKeyboardMarkup | N
 
     rows.append(foot)
 
-    if private and a["status"] == "active" and a["mode"] == "vote" and wstate.available():
+    # Виджет живого топа в ЛС бота
+    if private and a["mode"] == "vote" and wstate.available():
         rows.append(
             [
                 InlineKeyboardButton(
