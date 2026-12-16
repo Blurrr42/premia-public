@@ -2,7 +2,6 @@
 (() => {
   'use strict';
 
-  const API_BASE = 'https://premia.fadehost.app'; // <-- при необходимости замените на актуальный адрес
   const tg = window.Telegram && window.Telegram.WebApp;
   const IN_TG = !!(tg && tg.initData);
   const qs = new URLSearchParams(location.search);
@@ -16,22 +15,24 @@
     me: null,
     tab: 'mine',
     timer: null,
+    tick: null,
+    live: null,
     form: null,
     busy: false,
+    path: '/',
   };
 
   const esc = (s) =>
     String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
-      '&': '&',
-      '<': '<',
-      '>': '>',
-      '"': '"',
-      "'": ''',
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
     }[c]));
 
   const plural = (n, a, b, c) => {
-    const m10 = n % 10,
-      m100 = n % 100;
+    const m10 = n % 10, m100 = n % 100;
     if (m10 === 1 && m100 !== 11) return a;
     if (m10 >= 2 && m10 <= 4 && !(m100 >= 12 && m100 <= 14)) return b;
     return c;
@@ -39,18 +40,14 @@
   const votesWord = (n) => plural(n, 'голос', 'голоса', 'голосов');
 
   const hap = (t) => {
-    try {
-      tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(t || 'light');
-    } catch (e) {}
+    try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(t || 'light'); } catch (e) {}
   };
   const hapN = (t) => {
-    try {
-      tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred(t);
-    } catch (e) {}
+    try { tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred(t); } catch (e) {}
   };
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function toast(text, err) {
+    if (!$toast) return;
     $toast.textContent = text;
     $toast.className = 'toast' + (err ? ' err' : '');
     $toast.hidden = false;
@@ -60,7 +57,9 @@
   }
 
   async function ask(text) {
-    if (IN_TG && tg.showConfirm) return new Promise((res) => tg.showConfirm(text, res));
+    if (IN_TG && tg.showConfirm) {
+      return new Promise((res) => tg.showConfirm(text, (ok) => res(ok)));
+    }
     return window.confirm(text);
   }
 
@@ -81,39 +80,33 @@
         month: 'long',
         hour: '2-digit',
         minute: '2-digit',
-      }) + ` (${tzLabel(off)})`
+      }) + ' (' + tzLabel(off) + ')'
     );
   }
 
   function left(ts) {
     const s = ts - Math.floor(Date.now() / 1000);
     if (s <= 0) return 'срок вышел';
-    const d = Math.floor(s / 86400),
-      h = Math.floor((s % 86400) / 3600),
-      m = Math.floor((s % 3600) / 60);
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
     if (d) return `осталось ${d} д. ${h} ч.`;
     if (h) return `осталось ${h} ч. ${m} мин.`;
     return `осталось ${Math.max(m, 1)} мин.`;
-  }
-
-  function authQuery() {
-    return IN_TG
-      ? 'auth=' + encodeURIComponent(tg.initData)
-      : (DEV_USER ? 'dev=' + DEV_USER : '');
   }
 
   async function api(path, method, body) {
     const headers = { 'Content-Type': 'application/json' };
     if (IN_TG) headers['X-Init-Data'] = tg.initData;
     else if (DEV_USER) headers['X-Dev-User'] = DEV_USER;
-    const r = await fetch(API_BASE + '/api' + path, {
+    const r = await fetch('/api' + path, {
       method: method || 'GET',
       headers,
       body: body ? JSON.stringify(body) : undefined,
     });
     let data = {};
     try { data = await r.json(); } catch (e) {}
-    if (!r.ok) throw new Error(data.error || 'Ошибка ' + r.status);
+    if (!r.ok) throw new Error(data.error || ('Ошибка ' + r.status));
     return data;
   }
 
@@ -124,8 +117,8 @@
       el.className = 'confetti';
       el.style.left = Math.random() * 100 + 'vw';
       el.style.background = colors[i % colors.length];
-      el.style.animationDuration = 1.6 + Math.random() * 1.8 + 's';
-      el.style.animationDelay = Math.random() * 0.5 + 's';
+      el.style.animationDuration = (1.6 + Math.random() * 1.8) + 's';
+      el.style.animationDelay = (Math.random() * 0.5) + 's';
       el.style.transform = `rotate(${Math.random() * 360}deg)`;
       document.body.appendChild(el);
       setTimeout(() => el.remove(), 4200);
@@ -143,43 +136,31 @@
         text, color: '#FFD21F', text_color: '#111111',
         is_active: true, is_visible: true,
       });
+      tg.MainButton.offClick(mainClick);
+      tg.MainButton.onClick(mainClick);
     } else {
       if (dock) dock.remove();
       if (!text) return;
       const d = document.createElement('div');
       d.id = 'dock';
       d.className = 'dock';
-      d.innerHTML = `${esc(text)}`;
+      d.innerHTML = `<button id="dockBtn" class="btn" onclick="mainFn && mainFn()">${esc(text)}</button>`;
       document.body.appendChild(d);
-      d.querySelector('button').onclick = () => mainFn && mainFn();
     }
   }
-
-  function mainBusy(b) {
-    S.busy = b;
-    if (IN_TG && tg.MainButton) {
-      b ? tg.MainButton.showProgress(false) : tg.MainButton.hideProgress();
-    }
-    const btn = document.getElementById('dockBtn');
-    if (btn) btn.disabled = b;
-  }
+  function mainClick() { if (mainFn) mainFn(); }
 
   function openModal(html, mount) {
-    $modal.innerHTML = `${html}`;
+    if (!$modal) return;
+    $modal.innerHTML = html;
     $modal.hidden = false;
     $modal.onclick = (e) => { if (e.target === $modal) closeModal(); };
     if (mount) mount($modal.querySelector('.sheet'));
   }
-  function closeModal() { $modal.hidden = true; $modal.innerHTML = ''; }
-
-  function pickFile() {
-    return new Promise((resolve) => {
-      const inp = document.createElement('input');
-      inp.type = 'file';
-      inp.accept = 'image/*';
-      inp.onchange = () => resolve(inp.files && inp.files[0]);
-      inp.click();
-    });
+  function closeModal() {
+    if (!$modal) return;
+    $modal.hidden = true;
+    $modal.innerHTML = '';
   }
 
   function compress(file) {
@@ -209,7 +190,7 @@
     const headers = {};
     if (IN_TG) headers['X-Init-Data'] = tg.initData;
     else if (DEV_USER) headers['X-Dev-User'] = DEV_USER;
-    const r = await fetch(API_BASE + '/api/upload', { method: 'POST', headers, body: fd });
+    const r = await fetch('/api/upload', { method: 'POST', headers, body: fd });
     let data = {};
     try { data = await r.json(); } catch (e) {}
     if (!r.ok) throw new Error(data.error || 'Ошибка загрузки фото');
@@ -226,7 +207,7 @@
   function clearTimer() {
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
     if (S.tick) { clearInterval(S.tick); S.tick = null; }
-    S.live = null;
+    if (S.live) { clearInterval(S.live); S.live = null; }
   }
   function showNav(on) {
     const n = document.getElementById('nav');
@@ -245,7 +226,6 @@
     clearTimer();
     closeModal();
     setMain('', null);
-    try { tg && tg.disableClosingConfirmation && tg.disableClosingConfirmation(); } catch (e) {}
 
     const h = location.hash.startsWith('#/') ? location.hash.slice(1) : '/';
     const [path, query] = h.split('?');
@@ -291,10 +271,11 @@
     const chips = [];
     if (a.official) chips.push('⭐ Официальная');
     chips.push(statusChip(a));
-    chips.push(`${a.mode === 'vote' ? '🗳 Голосование' : '⚖️ Судья'}`);
+    chips.push(a.mode === 'vote' ? '🗳 Голосование' : '⚖️ Судья');
     chips.push(`👥 ${a.nominees}`);
-    if (a.mode === 'vote' && a.votes != null && a.status !== 'draft')
+    if (a.mode === 'vote' && a.votes != null && a.status !== 'draft') {
       chips.push(`${a.votes} ${votesWord(a.votes)}`);
+    }
     if (a.status === 'active' && a.ends_at) chips.push(`⏳ ${esc(left(a.ends_at))}`);
     const win = a.winners && a.winners.length
       ? `<div class="win">🏆 ${a.winners.map(esc).join(', ')}</div>` : '';
@@ -306,14 +287,9 @@
       </div>`;
   }
 
-  function profilePhoto() {
-    const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
-    return u && u.photo_url ? `[Image 7]` : '';
-  }
-
   async function viewHome() {
     if (!S.me) S.me = await api('/me');
-    const data = await api('/awards?tab=' + S.tab);
+    const data = await api('/awards?tab=' + encodeURIComponent(S.tab));
     const list = data.awards || [];
     $app.innerHTML = header('', false) + `
       <div class="tabs">${TABS.map(([k, t]) =>
@@ -330,7 +306,7 @@
     const chips = [];
     if (a.official) chips.push('⭐ Официальная');
     chips.push(statusChip(a));
-    chips.push(`${a.mode === 'vote' ? '🗳 Голосование' : '⚖️ Судья выбирает'}`);
+    chips.push(a.mode === 'vote' ? '🗳 Голосование' : '⚖️ Судья выбирает');
     if (a.status === 'active' && a.ends_at) chips.push(`⏳ ${esc(left(a.ends_at))}`);
     if (a.hidden) chips.push('🙈 Результаты скрыты');
     if (a.vote_price) chips.push(`💎 ${a.vote_price} ⭐ за голос`);
@@ -344,7 +320,7 @@
             ? [{ title: a.channel.title || 'канал', username: a.channel.username }]
             : []);
       const links = need.filter((r) => r.username)
-        .map((r) => `<a href="https://t.me/${r.username}" target="_blank">${esc(r.title)}</a>`).join('');
+        .map((r) => `<a href="https://t.me/${esc(r.username)}" target="_blank">${esc(r.title)}</a>`).join(' ');
       sub = `
         <div class="card sub">
           <b>Нужна подписка</b>
@@ -355,13 +331,15 @@
     }
 
     const showVotes = a.mode === 'vote' && !a.hidden;
-    let noms = a.nominees.slice();
+    const noms = (a.nominees || []).slice();
     if (showVotes) noms.sort((x, y) => (y.votes || 0) - (x.votes || 0) || x.id - y.id);
     const total = a.total || 0;
 
     const nomsHtml = noms.map((n) => {
       const pct = showVotes && total ? Math.round((n.votes / total) * 100) : 0;
-      const ava = n.photo ? `[Image 8]` : `[Image 9]`;
+      const ava = n.photo
+        ? `<img class="ava" src="${esc(n.photo)}" alt="">`
+        : `<div class="ava ph">${esc((n.name || '?').slice(0, 1).toUpperCase())}</div>`;
       const mineVote = a.my_vote === n.id;
       const acts = [];
       if (a.can_vote && a.vote_price && !(a.sub_required && !a.subscribed)) {
@@ -399,8 +377,9 @@
     let panel = '';
     if (a.is_owner) {
       const g = [];
-      if (a.status === 'draft') g.push(`<button class="btn" onclick="deleteDraft(${a.id})">🗑 Удалить черновик</button>`);
-      else if (a.status === 'active') {
+      if (a.status === 'draft') {
+        g.push(`<button class="btn" onclick="deleteDraft(${a.id})">🗑 Удалить черновик</button>`);
+      } else if (a.status === 'active') {
         g.push(`<button class="btn" onclick="addNom(${a.id})">➕ Участник</button>`);
         g.push(`<button class="btn" onclick="location.hash='#/create?from=${a.id}'">✏️ Изменить</button>`);
         g.push(`<button class="btn" onclick="publish(${a.id})">📢 В любой чат</button>`);
@@ -736,9 +715,7 @@
         location.hash = `#/a/${key}`;
       } else {
         api('/awards/by_code/' + encodeURIComponent(key))
-          .then((res) => {
-            if (res && res.id) location.hash = `#/a/${res.id}`;
-          })
+          .then((res) => { if (res && res.id) location.hash = `#/a/${res.id}`; })
           .catch(() => {});
       }
       return;
@@ -750,14 +727,20 @@
         location.hash = `#/live/${key}`;
       } else {
         api('/awards/by_code/' + encodeURIComponent(key))
-          .then((res) => {
-            if (res && res.id) location.hash = `#/live/${res.id}`;
-          })
+          .then((res) => { if (res && res.id) location.hash = `#/live/${res.id}`; })
           .catch(() => {});
       }
       return;
     }
   }
+
+  // Экспортируем всё, что вызывается из onclick в HTML
+  Object.assign(window, {
+    S, viewHome, viewAward, viewLive, viewCreate, viewProfile, viewShop,
+    vote, buyVote, joinAward, checkSub, setWinner, removeNom, addNom,
+    finish, cancel, deleteDraft, publish, widgetTop, finishImage, csv,
+    shareResults, repeatAward, manageBot, copyInline, topupSheet, closeModal,
+  });
 
   window.addEventListener('hashchange', route);
   window.addEventListener('load', () => {
@@ -765,6 +748,9 @@
       tg.ready();
       tg.expand();
       try { tg.setHeaderColor && tg.setHeaderColor('#0b0b0b'); } catch (e) {}
+    }
+    if (tg && tg.BackButton) {
+      tg.BackButton.onClick(goBack);
     }
     handleStartParam();
     route();
