@@ -38,7 +38,6 @@ def _find_static_dir() -> Optional[Path]:
 
 
 def _check_init_data(init_data: str, bot_token: str) -> Optional[int]:
-    """Проверяет подпись Telegram WebApp initData и возвращает user_id."""
     if not init_data or not bot_token:
         return None
     try:
@@ -79,7 +78,6 @@ def _get_auth_uid(request: web.Request) -> int:
             return uid
         raise api_module.ApiError(401, "Неверная подпись initData")
 
-    # Локальный/dev-режим (как в app.js: ?dev=... или X-Dev-User)
     dev = request.headers.get("X-Dev-User") or request.query.get("dev")
     if dev and str(dev).isdigit():
         return int(dev)
@@ -138,7 +136,15 @@ def _wrap_handler(func):
 async def _upload_handler(request: web.Request) -> web.Response:
     try:
         uid = _get_auth_uid(request)
-        data = await request.read()
+        ct = request.headers.get("Content-Type", "")
+        if "multipart/form-data" in ct:
+            post = await request.post()
+            field = post.get("file") or next(iter(post.values()), None)
+            if field is None or not hasattr(field, "file"):
+                raise api_module.ApiError(400, "Файл не передан")
+            data = field.file.read()
+        else:
+            data = await request.read()
         res = await api_module.upload(uid, data)
         return web.json_response(res)
     except api_module.ApiError as e:
@@ -175,15 +181,13 @@ async def _healthz(request: web.Request) -> web.Response:
 
 
 def _setup_routes(app: web.Application) -> None:
-    # 1. Все маршруты из api.py
     for method, path, func in api_module.ROUTES:
         app.router.add_route(method, path, _wrap_handler(func))
 
-    # Алиас на всякий случай, если app.js ищет by_code
     app.router.add_route("GET", "/api/awards/by_code/{code}", _wrap_handler(api_module.by_code))
 
-    # 2. Загрузка фото и получение фото участника
     app.router.add_post("/api/upload", _upload_handler)
+    app.router.add_get("/api/nphoto/{nid}", _photo_handler)
     app.router.add_get("/api/photo/{nid}", _photo_handler)
     app.router.add_get("/api/nominees/{nid}/photo", _photo_handler)
 
@@ -205,7 +209,6 @@ def _setup_static(app: web.Application) -> None:
 
     log.info("Статика: %s", static_dir)
     app.router.add_static("/static", static_dir, name="static")
-    # Корневые файлы (/app.js, /style.css и т.п.) — в самом конце, чтобы не перекрыть /api
     app.router.add_static("/", static_dir, name="root_static")
 
 
