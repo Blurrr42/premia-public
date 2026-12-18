@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const API_BASE = 'https://premia-bot.fadehost.app';
+  const API_BASE = '';
   const tg = window.Telegram && window.Telegram.WebApp;
   const IN_TG = !!(tg && tg.initData);
   const qs = new URLSearchParams(location.search);
